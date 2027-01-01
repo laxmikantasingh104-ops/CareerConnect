@@ -23,6 +23,7 @@ const formatUser = (user) => ({
   email: user.email,
   role: user.role,
   phone: user.phone,
+  skills: user.skills || [],
   companyName: user.companyName,
   profileImage: user.profileImage,
   createdAt: user.createdAt,
@@ -146,6 +147,105 @@ export const getMe = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
+      user: formatUser(user),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// UPDATE CURRENT USER PROFILE
+export const updateMe = async (req, res, next) => {
+  try {
+    const { name, phone, skills } = req.body;
+
+    const updates = {};
+
+    if (typeof name === "string") {
+      const trimmedName = name.trim();
+
+      if (trimmedName.length < 2 || trimmedName.length > 80) {
+        return res.status(400).json({
+          success: false,
+          message: "Name must contain 2–80 characters.",
+        });
+      }
+
+      updates.name = trimmedName;
+    }
+
+    if (typeof phone === "string") {
+      const trimmedPhone = phone.trim();
+
+      if (trimmedPhone.length > 20) {
+        return res.status(400).json({
+          success: false,
+          message: "Phone number is too long.",
+        });
+      }
+
+      updates.phone = trimmedPhone;
+    }
+
+    if (Array.isArray(skills)) {
+      if (skills.length > 30) {
+        return res.status(400).json({
+          success: false,
+          message: "You can add a maximum of 30 skills.",
+        });
+      }
+
+      const cleanedSkills = skills
+        .filter((skill) => typeof skill === "string")
+        .map((skill) => skill.trim())
+        .filter(Boolean);
+
+      if (
+        cleanedSkills.length !== skills.length ||
+        cleanedSkills.some((skill) => skill.length > 50)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Each skill must be a valid string of up to 50 characters.",
+        });
+      }
+
+      updates.skills = [...new Set(
+        cleanedSkills.map((skill) => skill.toLowerCase())
+      )];
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No valid profile changes provided.",
+      });
+    }
+
+    const user = await User.findOneAndUpdate(
+      {
+        _id: req.user.id,
+        isActive: true,
+      },
+      {
+        $set: updates,
+      },
+      {
+        returnDocument: "after",
+        runValidators: true,
+      }
+    );
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User account not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully.",
       user: formatUser(user),
     });
   } catch (error) {

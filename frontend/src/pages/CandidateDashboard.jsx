@@ -1,8 +1,13 @@
-
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { getSavedUser, logoutUser } from "../utils/auth";
+import {
+  getSavedUser,
+  logoutUser,
+  updateCurrentUser,
+  getCurrentUser,
+} from "../utils/auth";
+
 import { getMyApplications } from "../utils/applicationApi";
 
 import {
@@ -20,25 +25,40 @@ import {
 import "./CandidateDashboard.css";
 
 function CandidateDashboard() {
-  const user = getSavedUser();
+  const [user, setUser] = useState(() => getSavedUser());
   const navigate = useNavigate();
 
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Fetch real applications from MongoDB
+  const [isEditing, setIsEditing] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState("");
+
+  const [profileForm, setProfileForm] = useState({
+    name: "",
+    phone: "",
+    skills: "",
+  });
+
+  // Fetch current profile and applications
   useEffect(() => {
     let ignore = false;
 
-    const fetchApplications = async () => {
+    const loadDashboard = async () => {
       try {
-        setError("");
-
-        const data = await getMyApplications();
+        const [freshUser, applicationData] = await Promise.all([
+          getCurrentUser(),
+          getMyApplications(),
+        ]);
 
         if (!ignore) {
-          setApplications(data.applications || []);
+          if (freshUser) {
+            setUser(freshUser);
+          }
+
+          setApplications(applicationData.applications || []);
         }
       } catch (err) {
         if (!ignore) {
@@ -53,7 +73,7 @@ function CandidateDashboard() {
       }
     };
 
-    fetchApplications();
+    loadDashboard();
 
     return () => {
       ignore = true;
@@ -68,6 +88,111 @@ function CandidateDashboard() {
   const userSkills = Array.isArray(user?.skills)
     ? user.skills
     : [];
+
+  // Calculate completion from actual profile information.
+  // Each completed field contributes 25%.
+  const profileFields = [
+    Boolean(user?.name?.trim()),
+    Boolean(user?.email?.trim()),
+    Boolean(user?.phone?.trim()),
+    userSkills.length > 0,
+  ];
+
+  const profileCompletion = Math.round(
+    (profileFields.filter(Boolean).length / profileFields.length) * 100
+  );
+
+  const openProfileEditor = () => {
+    setProfileForm({
+      name: user?.name || "",
+      phone: user?.phone || "",
+      skills: userSkills.join(", "),
+    });
+
+    setProfileError("");
+    setIsEditing(true);
+  };
+
+  const closeProfileEditor = () => {
+    if (savingProfile) return;
+
+    setIsEditing(false);
+    setProfileError("");
+  };
+
+  const handleProfileInput = (event) => {
+    const { name, value } = event.target;
+
+    setProfileForm((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+  };
+
+  const handleProfileSave = async (event) => {
+    event.preventDefault();
+    setProfileError("");
+
+    const name = profileForm.name.trim();
+    const phone = profileForm.phone.trim();
+
+    const skills = profileForm.skills
+      .split(",")
+      .map((skill) => skill.trim())
+      .filter(Boolean);
+
+    if (name.length < 2 || name.length > 80) {
+      setProfileError("Name must contain 2–80 characters.");
+      return;
+    }
+
+    if (phone.length > 20) {
+      setProfileError("Phone number cannot exceed 20 characters.");
+      return;
+    }
+
+    if (skills.length > 30) {
+      setProfileError("You can add a maximum of 30 skills.");
+      return;
+    }
+
+    if (skills.some((skill) => skill.length > 50)) {
+      setProfileError("Each skill must be 50 characters or fewer.");
+      return;
+    }
+
+    // Remove duplicate skills without changing their original casing.
+    const uniqueSkills = [];
+    const seenSkills = new Set();
+
+    for (const skill of skills) {
+      const normalized = skill.toLowerCase();
+
+      if (!seenSkills.has(normalized)) {
+        seenSkills.add(normalized);
+        uniqueSkills.push(skill);
+      }
+    }
+
+    try {
+      setSavingProfile(true);
+
+      const updatedUser = await updateCurrentUser({
+        name,
+        phone,
+        skills: uniqueSkills,
+      });
+
+      setUser(updatedUser);
+      setIsEditing(false);
+    } catch (err) {
+      setProfileError(
+        err.message || "Unable to update your profile."
+      );
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const reviewingCount = applications.filter(
     (application) =>
@@ -201,7 +326,7 @@ function CandidateDashboard() {
               <FileText />
             </span>
             <p>Profile Completion</p>
-            <h2>75%</h2>
+            <h2>{profileCompletion}%</h2>
           </div>
         </section>
 
@@ -301,7 +426,12 @@ function CandidateDashboard() {
             <div className="profile-heading">
               <h2>My Profile</h2>
 
-              <button title="Edit profile">
+              <button
+                type="button"
+                title="Edit profile"
+                aria-label="Edit profile"
+                onClick={openProfileEditor}
+              >
                 <Settings size={18} />
               </button>
             </div>
@@ -312,6 +442,10 @@ function CandidateDashboard() {
 
             <h3>{user?.name || "Candidate"}</h3>
             <p>{user?.email || ""}</p>
+
+            {user?.phone && (
+              <p>{user.phone}</p>
+            )}
 
             <div className="profile-divider" />
 
@@ -330,19 +464,33 @@ function CandidateDashboard() {
             <div className="profile-completion">
               <div>
                 <span>Profile Completion</span>
-                <strong>75%</strong>
+                <strong>{profileCompletion}%</strong>
               </div>
 
-              <div className="progress-track">
-                <span />
+              <div
+                className="progress-track"
+                role="progressbar"
+                aria-label="Profile completion"
+                aria-valuenow={profileCompletion}
+                aria-valuemin="0"
+                aria-valuemax="100"
+              >
+                <span
+                  style={{ width: `${profileCompletion}%` }}
+                />
               </div>
             </div>
 
-            <button className="edit-profile-btn">
+            <button
+              type="button"
+              className="edit-profile-btn"
+              onClick={openProfileEditor}
+            >
               Edit Profile
             </button>
 
             <button
+              type="button"
               className="candidate-logout-btn"
               onClick={handleLogout}
             >
@@ -351,6 +499,110 @@ function CandidateDashboard() {
           </aside>
         </section>
       </main>
+
+      {isEditing && (
+        <div
+          className="profile-edit-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeProfileEditor();
+            }
+          }}
+        >
+          <section
+            className="profile-edit-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="profile-edit-title"
+          >
+            <div className="profile-edit-heading">
+              <h2 id="profile-edit-title">Edit Your Profile</h2>
+
+              <button
+                type="button"
+                className="profile-edit-close"
+                onClick={closeProfileEditor}
+                disabled={savingProfile}
+                aria-label="Close profile editor"
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleProfileSave}>
+              <div className="profile-edit-field">
+                <label htmlFor="profile-name">Full Name</label>
+
+                <input
+                  id="profile-name"
+                  name="name"
+                  type="text"
+                  value={profileForm.name}
+                  onChange={handleProfileInput}
+                  minLength={2}
+                  maxLength={80}
+                  required
+                />
+              </div>
+
+              <div className="profile-edit-field">
+                <label htmlFor="profile-phone">Phone Number</label>
+
+                <input
+                  id="profile-phone"
+                  name="phone"
+                  type="tel"
+                  value={profileForm.phone}
+                  onChange={handleProfileInput}
+                  maxLength={20}
+                  placeholder="Enter your phone number"
+                />
+              </div>
+
+              <div className="profile-edit-field">
+                <label htmlFor="profile-skills">Skills</label>
+
+                <textarea
+                  id="profile-skills"
+                  name="skills"
+                  value={profileForm.skills}
+                  onChange={handleProfileInput}
+                  placeholder="JavaScript, React, Node.js, MongoDB"
+                />
+
+                <small className="profile-edit-hint">
+                  Separate skills with commas. Maximum 30 skills.
+                </small>
+              </div>
+
+              {profileError && (
+                <p className="profile-edit-error" role="alert">
+                  {profileError}
+                </p>
+              )}
+
+              <div className="profile-edit-actions">
+                <button
+                  type="button"
+                  className="profile-edit-cancel"
+                  onClick={closeProfileEditor}
+                  disabled={savingProfile}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  className="profile-edit-save"
+                  disabled={savingProfile}
+                >
+                  {savingProfile ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

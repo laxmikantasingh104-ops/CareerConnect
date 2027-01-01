@@ -6,6 +6,7 @@ import {
   register,
   login,
   getMe,
+  updateMe,
 } from "../controllers/authController.js";
 
 import { protect } from "../middleware/authMiddleware.js";
@@ -88,7 +89,42 @@ router.post(
   login
 );
 
-// Current authenticated user
+// Get current authenticated user
 router.get("/me", protect, getMe);
+
+// Update authenticated user's profile
+router.put(
+  "/me",
+  protect,
+  [
+    body("name")
+      .optional()
+      .isString()
+      .trim()
+      .isLength({ min: 2, max: 80 })
+      .withMessage("Name must contain 2–80 characters."),
+
+    body("phone")
+      .optional()
+      .isString()
+      .trim()
+      .isLength({ max: 20 })
+      .withMessage("Phone number is too long."),
+
+    body("skills")
+      .optional()
+      .isArray({ max: 30 })
+      .withMessage("You can add a maximum of 30 skills."),
+
+    body("skills.*")
+      .optional()
+      .isString()
+      .trim()
+      .isLength({ min: 1, max: 50 })
+      .withMessage("Each skill must contain 1–50 characters."),
+  ],
+  validateRequest,
+  updateMe
+);
 
 export default router;

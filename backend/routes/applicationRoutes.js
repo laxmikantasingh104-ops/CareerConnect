@@ -1,9 +1,6 @@
 import express from "express";
 import multer from "multer";
-import fs from "fs";
 import path from "path";
-import { randomUUID } from "crypto";
-import { fileURLToPath } from "url";
 
 import {
   createApplication,
@@ -20,42 +17,31 @@ import {
 
 const router = express.Router();
 
-// Create the resume storage directory.
-const currentFile = fileURLToPath(import.meta.url);
-const currentDirectory = path.dirname(currentFile);
+const allowedResumeTypes = {
+  ".pdf": "application/pdf",
+  ".doc": "application/msword",
+  ".docx":
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
 
-const resumeDirectory = path.resolve(
-  currentDirectory,
-  "../uploads/resumes"
-);
-
-fs.mkdirSync(resumeDirectory, { recursive: true });
-
-const allowedExtensions = [".pdf", ".doc", ".docx"];
-
-const storage = multer.diskStorage({
-  destination: (req, file, callback) => {
-    callback(null, resumeDirectory);
-  },
-
-  filename: (req, file, callback) => {
-    const extension = path.extname(file.originalname).toLowerCase();
-
-    callback(null, `${randomUUID()}${extension}`);
-  },
-});
+// Store uploads temporarily in memory.
+// Permanent storage will be Supabase Storage.
+const storage = multer.memoryStorage();
 
 const upload = multer({
   storage,
 
   limits: {
     fileSize: 5 * 1024 * 1024,
+    files: 1,
   },
 
   fileFilter: (req, file, callback) => {
     const extension = path.extname(file.originalname).toLowerCase();
 
-    if (!allowedExtensions.includes(extension)) {
+    const expectedMimeType = allowedResumeTypes[extension];
+
+    if (!expectedMimeType || file.mimetype !== expectedMimeType) {
       return callback(
         new Error("Only PDF, DOC and DOCX resumes are allowed.")
       );

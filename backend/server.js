@@ -1,6 +1,7 @@
 import applicationRoutes from "./routes/applicationRoutes.js";
 import jobRoutes from "./routes/jobRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
+
 import express from "express";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
@@ -13,18 +14,39 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Security middleware
-app.use(helmet());
+// Render runs behind a reverse proxy.
+// Trust one proxy hop in production.
+if (process.env.NODE_ENV === "production") {
+  app.set("trust proxy", 1);
+}
+
+// CORS configuration
+const allowedOrigins = (
+  process.env.CLIENT_URL || "http://localhost:5173"
+)
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(
+  helmet()
+);
 
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || "http://localhost:5173",
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error("Origin not allowed by CORS"));
+    },
   })
 );
 
-// Parse JSON requests
+// Request body limits
 app.use(express.json({ limit: "10kb" }));
-app.use(express.urlencoded({ extended: true }));
+app.use(express.urlencoded({ extended: true, limit: "10kb" }));
 
 // API rate limiting
 const apiLimiter = rateLimit({
@@ -35,9 +57,14 @@ const apiLimiter = rateLimit({
 });
 
 app.use("/api", apiLimiter);
+
 // Authentication routes
 app.use("/api/auth", authRoutes);
+
+// Job routes
 app.use("/api/jobs", jobRoutes);
+
+// Application routes
 app.use("/api/applications", applicationRoutes);
 
 // Health check
@@ -81,19 +108,24 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Start server and connect to MongoDB
+// Start server only after successful MongoDB connection
 const startServer = async () => {
   try {
-    await mongoose.connect(process.env.MONGODB_URI);
-    console.log("MongoDB connected successfully");
-  } catch (error) {
-    console.error("MongoDB connection failed:", error.message);
-    console.log("The API will start, but database features won't work yet.");
-  }
+    if (!process.env.MONGODB_URI) {
+      throw new Error("MONGODB_URI environment variable is missing.");
+    }
 
-  app.listen(PORT, () => {
-    console.log(`CareerConnect API running at http://localhost:${PORT}`);
-  });
+    await mongoose.connect(process.env.MONGODB_URI);
+
+    console.log("MongoDB connected successfully");
+
+    app.listen(PORT, () => {
+      console.log(`CareerConnect API running on port ${PORT}`);
+    });
+  } catch (error) {
+    console.error("Server startup failed:", error.message);
+    process.exit(1);
+  }
 };
 
 startServer();

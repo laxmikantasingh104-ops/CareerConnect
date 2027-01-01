@@ -1,5 +1,6 @@
 
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Briefcase,
   Users,
@@ -13,7 +14,10 @@ import {
   Clock,
   Download,
   FileText,
+  LogOut,
 } from "lucide-react";
+
+import { logoutUser } from "../utils/auth";
 
 import {
   getMyJobs,
@@ -44,6 +48,12 @@ const getPostedDate = (createdAt) => {
 };
 
 function EmployerDashboard() {
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+  logoutUser();
+  navigate("/login", { replace: true });
+ };
   const [jobs, setJobs] = useState([]);
   const [applications, setApplications] = useState([]);
   const [applicationsLoading, setApplicationsLoading] = useState(true);
@@ -285,7 +295,14 @@ const handleResumeDownload = async (application) => {
             <small>Employer Portal</small>
           </div>
         </div>
-
+        <button
+                type="button"
+                className="employer-logout-btn"
+                onClick={handleLogout}
+              >
+                <LogOut size={19} />
+                <span>Logout</span>
+              </button>
       </aside>
 
       {/* MAIN DASHBOARD */}

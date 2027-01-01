@@ -38,6 +38,15 @@ const userSchema = new mongoose.Schema(
       default: "",
     },
 
+    skills: {
+      type: [String],
+      default: [],
+      validate: {
+      validator: (skills) => skills.length <= 30,
+      message: "You can add a maximum of 30 skills.",
+      },
+    },
+
     companyName: {
       type: String,
       trim: true,
